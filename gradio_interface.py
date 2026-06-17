@@ -63,10 +63,9 @@ class GradioDetector:
         
         return frame_rgb, f"Frame: {self.frame_index}/{self.total_frames}"
     
-    def run_detection(self, model_type, model_size, confidence):
-        """Run the people detection algorithm on the video"""
+    def run_detection(self, model_type, model_size, confidence, detect_all):
+        """Run the detection algorithm on the video"""
         # Ensure confidence is a Python native float, not float32
-
         confidence = float(confidence)
         if self.video_path is None:
             return None, "No video loaded"
@@ -84,7 +83,18 @@ class GradioDetector:
         # Get model path
         model_path = f"models/{model_type}{model_size}.pt"
         if not os.path.exists(model_path):
-            return None, f"Model file {model_path} not found. Please run setup_and_demo.py first to download it."
+            print(f"Model file {model_path} not found. Attempting to download via Ultralytics...")
+            try:
+                from ultralytics import YOLO
+                bare_model_name = f"{model_type}{model_size}.pt"
+                # Trigger automatic download
+                _ = YOLO(bare_model_name)
+                if os.path.exists(bare_model_name):
+                    os.makedirs("models", exist_ok=True)
+                    shutil.move(bare_model_name, model_path)
+                    print(f"Successfully downloaded and moved model to {model_path}")
+            except Exception as e:
+                return None, f"Model file {model_path} not found and auto-download failed: {str(e)}"
         
         try:
             # Process the video
@@ -92,7 +102,8 @@ class GradioDetector:
                 self.video_path, 
                 output_path, 
                 model_path, 
-                float(confidence)  # Ensure it's a Python float
+                float(confidence),  # Ensure it's a Python float
+                detect_all
             )
             
             if result_video is None:
@@ -116,17 +127,17 @@ class GradioDetector:
             print(error_msg)
             return None, error_msg
     
-    def process_video(self, video_path, output_path, model_path, confidence):
-        """Process the video and detect people"""
-        # Use the process_video function from people_detector.py
+    def process_video(self, video_path, output_path, model_path, confidence, detect_all):
+        """Process the video and detect objects"""
         start_time = time.time()
+        classes = None if detect_all else [0]
         
         # Call the process_video function from people_detector
-        result_path, frame_count, detection_count = people_detector.process_video(
+        result_path, frame_count, unique_count = people_detector.process_video(
             video_path=video_path,
             model_path=model_path,
             confidence=float(confidence),  # Ensure it's a Python native float
-            classes=[0],  # Class 0 is person in COCO dataset
+            classes=classes,
             output_path=output_path,
             show=False  # Don't show in the terminal window
         )
@@ -134,20 +145,19 @@ class GradioDetector:
         if result_path is None:
             return None, f"Error processing video"
         
-        # Calculate processing time
-        processing_time = time.time() - start_time
-        
-        # Generate statistics
-        stats = (
-            f"Processing complete. {frame_count} frames processed in {processing_time:.2f} seconds.\n"
-            f"Total detections: {detection_count}"
-        )
-        
-        # Save statistics to text file with similar naming convention as the video
+        # Read detailed statistics from file if written
         stats_filename = os.path.splitext(os.path.basename(output_path))[0] + ".txt"
         stats_path = os.path.join(os.path.dirname(output_path), stats_filename)
-        with open(stats_path, "w") as f:
-            f.write(stats)
+        if os.path.exists(stats_path):
+            with open(stats_path, "r") as f:
+                stats = f.read()
+        else:
+            # Calculate processing time fallback
+            processing_time = time.time() - start_time
+            stats = (
+                f"Processing complete. {frame_count} frames processed in {processing_time:.2f} seconds.\n"
+                f"Total Unique Objects: {unique_count}"
+            )
         
         return result_path, stats
 
@@ -261,8 +271,8 @@ class GradioLineCounter:
         
         return frame_rgb, "Line reset. Click on the image to draw a new line."
     
-    def run_counting(self, model_type, model_size, confidence):
-        """Run the people counting algorithm on the video"""
+    def run_counting(self, model_type, model_size, confidence, use_reid, reid_threshold, detect_all):
+        """Run the counting algorithm on the video"""
         # Ensure confidence is a Python native float, not float32
         confidence = float(confidence)
         if self.video_path is None:
@@ -284,7 +294,18 @@ class GradioLineCounter:
         # Get model path
         model_path = f"models/{model_type}{model_size}.pt"
         if not os.path.exists(model_path):
-            return None, f"Model file {model_path} not found. Please run setup_and_demo.py first to download it."
+            print(f"Model file {model_path} not found. Attempting to download via Ultralytics...")
+            try:
+                from ultralytics import YOLO
+                bare_model_name = f"{model_type}{model_size}.pt"
+                # Trigger automatic download
+                _ = YOLO(bare_model_name)
+                if os.path.exists(bare_model_name):
+                    os.makedirs("models", exist_ok=True)
+                    shutil.move(bare_model_name, model_path)
+                    print(f"Successfully downloaded and moved model to {model_path}")
+            except Exception as e:
+                return None, f"Model file {model_path} not found and auto-download failed: {str(e)}"
         
         try:
             # Process the video
@@ -294,7 +315,10 @@ class GradioLineCounter:
                 model_path, 
                 self.line_start, 
                 self.line_end, 
-                float(confidence)  # Ensure it's a Python float
+                float(confidence),  # Ensure it's a Python float
+                use_reid,
+                float(reid_threshold),
+                detect_all
             )
 
             print("DEBUG ====== ")
@@ -322,41 +346,43 @@ class GradioLineCounter:
             print(error_msg)
             return None, error_msg
     
-    def process_video(self, video_path, output_path, model_path, line_start, line_end, confidence):
-        """Process the video and count people crossing the line"""
-        # Use the process_video function from people_counter.py
+    def process_video(self, video_path, output_path, model_path, line_start, line_end, confidence, use_reid, reid_threshold, detect_all):
+        """Process the video and count objects crossing the line"""
         start_time = time.time()
+        classes = None if detect_all else [0]
         
         # Call the process_video function from people_counter
-        result_path, frame_count, up_count, down_count = people_counter.process_video(
+        result_path, frame_count, in_count, out_count, unique_count = people_counter.process_video(
             video_path=video_path,
             line_start=line_start,
             line_end=line_end,
             model_path=model_path,
             confidence=float(confidence),  # Ensure it's a Python native float
-            classes=[0],  # Class 0 is person in COCO dataset
+            classes=classes,
             output_path=output_path,
-            show=False  # Don't show in the terminal window
+            show=False,  # Don't show in the terminal window
+            use_reid=use_reid,
+            reid_threshold=reid_threshold
         )
         
         if result_path is None:
             return None, f"Error processing video"
         
-        # Calculate processing time
-        processing_time = time.time() - start_time
-        
-        # Generate statistics
-        stats = (
-            f"Processing complete. {frame_count} frames processed in {processing_time:.2f} seconds.\n"
-            f"People count - Up: {up_count}, Down: {down_count}, "
-            f"Total: {up_count + down_count}"
-        )
-        
-        # Save statistics to text file with similar naming convention as the video
+        # Read detailed statistics from file if written
         stats_filename = os.path.splitext(os.path.basename(output_path))[0] + ".txt"
         stats_path = os.path.join(os.path.dirname(output_path), stats_filename)
-        with open(stats_path, "w") as f:
-            f.write(stats)
+        if os.path.exists(stats_path):
+            with open(stats_path, "r") as f:
+                stats = f.read()
+        else:
+            # Fallback
+            inside_count = max(0, in_count - out_count)
+            stats = (
+                f"Processing complete. {frame_count} frames processed.\n"
+                f"Object count - In: {in_count}, Out: {out_count}\n"
+                f"Currently Inside: {inside_count}\n"
+                f"Total Unique Objects: {unique_count}"
+            )
         
         return result_path, stats
 
@@ -527,10 +553,10 @@ def create_interface():
                         
                         # Model selection
                         count_model_type = gr.Radio(
-                            choices=["yolo12"],
+                            choices=["yolo12", "yolo26"],
                             value="yolo12",
                             label="YOLO Model Type",
-                            info="Using YOLO12 for object detection"
+                            info="Select YOLO model family (YOLO12 or YOLO26)"
                         )
                         
                         count_model_size = gr.Radio(
@@ -547,6 +573,28 @@ def create_interface():
                             value=0.3,
                             step=0.05,
                             label="Confidence Threshold"
+                        )
+                        
+                        # ReID Controls
+                        count_use_reid = gr.Checkbox(
+                            label="Enable ReID (PyTorch ResNet18)", 
+                            value=True,
+                            info="Uses deep feature embeddings to remember person identity across occlusion and entry/exit"
+                        )
+                        
+                        count_reid_threshold = gr.Slider(
+                            minimum=0.50,
+                            maximum=0.99,
+                            value=0.82,
+                            step=0.01,
+                            label="ReID Cosine Similarity Threshold",
+                            visible=True
+                        )
+                        
+                        count_detect_all = gr.Checkbox(
+                            label="Detect All Object Types",
+                            value=True,
+                            info="If unchecked, only detects/counts people (Class 0)"
                         )
                         
                         # Run button
@@ -585,10 +633,10 @@ def create_interface():
                         
                         # Model selection
                         detect_model_type = gr.Radio(
-                            choices=["yolo12"],
+                            choices=["yolo12", "yolo26"],
                             value="yolo12",
                             label="YOLO Model Type",
-                            info="Using YOLO12 for object detection"
+                            info="Select YOLO model family (YOLO12 or YOLO26)"
                         )
                         
                         detect_model_size = gr.Radio(
@@ -605,6 +653,12 @@ def create_interface():
                             value=0.3,
                             step=0.05,
                             label="Confidence Threshold"
+                        )
+                        
+                        detect_detect_all = gr.Checkbox(
+                            label="Detect All Object Types",
+                            value=True,
+                            info="If unchecked, only detects people (Class 0)"
                         )
                         
                         # Run button
@@ -646,9 +700,19 @@ def create_interface():
             outputs=[count_image_display, count_status_msg]
         )
         
+        # Toggle ReID slider visibility based on checkbox status
+        def toggle_reid_slider(use_reid):
+            return gr.update(visible=use_reid)
+            
+        count_use_reid.change(
+            fn=toggle_reid_slider,
+            inputs=[count_use_reid],
+            outputs=[count_reid_threshold]
+        )
+        
         count_run_btn.click(
             fn=line_counter.run_counting,
-            inputs=[count_model_type, count_model_size, count_confidence],
+            inputs=[count_model_type, count_model_size, count_confidence, count_use_reid, count_reid_threshold, count_detect_all],
             outputs=[count_result_video, count_result_stats]
         )
         
@@ -667,7 +731,7 @@ def create_interface():
         
         detect_run_btn.click(
             fn=detector.run_detection,
-            inputs=[detect_model_type, detect_model_size, detect_confidence],
+            inputs=[detect_model_type, detect_model_size, detect_confidence, detect_detect_all],
             outputs=[detect_result_video, detect_result_stats]
         )
         

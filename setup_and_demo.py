@@ -42,8 +42,8 @@ def download_file(url, output_path, redownload=False):
 
 def main():
     parser = argparse.ArgumentParser(description="Setup and demo for people counting application")
-    parser.add_argument("--model-type", choices=["yolo12", "yolo11"], default="yolo12", 
-                        help="Type of YOLO model to use (yolo12)")
+    parser.add_argument("--model-type", choices=["yolo12", "yolo11", "yolo26"], default="yolo12", 
+                        help="Type of YOLO model to use (yolo12, yolo26)")
     parser.add_argument("--model-size", choices=["n", "s", "m", "l", "x", "all"], default="all", 
                         help="YOLO model size: n(ano), s(mall), m(edium), l(arge), x(large), or all")
     parser.add_argument("--version", choices=["v8.3.0"], default="v8.3.0", 
@@ -78,11 +78,26 @@ def main():
         
         if not os.path.exists(model_path) or redownload:
             print(f"Downloading {model_type.upper()}{size} model...")
-            model_url = f"https://github.com/ultralytics/assets/releases/download/{version}/{model_type}{size}.pt"
-            
-            if not download_file(model_url, model_path, redownload):
-                print(f"Failed to download {model_file}. Please download it manually.")
-                continue
+            # Try to download using Ultralytics first if it's yolo26 or if standard fails
+            downloaded = False
+            try:
+                from ultralytics import YOLO
+                print(f"Attempting to download {model_file} via Ultralytics API...")
+                bare_model_name = f"{model_type}{size}.pt"
+                _ = YOLO(bare_model_name)
+                if os.path.exists(bare_model_name):
+                    import shutil
+                    shutil.move(bare_model_name, model_path)
+                    print(f"Successfully downloaded and moved model to {model_path}")
+                    downloaded = True
+            except Exception as e:
+                print(f"Could not download via Ultralytics: {e}. Trying direct URL download...")
+                
+            if not downloaded:
+                model_url = f"https://github.com/ultralytics/assets/releases/download/{version}/{model_type}{size}.pt"
+                if not download_file(model_url, model_path, redownload):
+                    print(f"Failed to download {model_file}. Please download it manually.")
+                    continue
         else:
             print(f"{model_type.upper()} model already exists: {model_path}")
     
@@ -152,7 +167,7 @@ def main():
         print(f"Output: {output_path}")
         
         # Process the video
-        result_path, frame_count, up_count, down_count = people_counter.process_video(
+        result_path, frame_count, in_count, out_count, unique_count = people_counter.process_video(
             video_path=video_path,
             line_start=line_start,
             line_end=line_end,
@@ -165,7 +180,7 @@ def main():
         
         if result_path:
             print(f"\nProcessing complete. {frame_count} frames processed.")
-            print(f"People count - Up: {up_count}, Down: {down_count}, Total: {up_count + down_count}")
+            print(f"People count - In: {in_count}, Out: {out_count}, Inside: {max(0, in_count - out_count)}, Total Unique: {unique_count}")
             print(f"Output video saved to: {output_path}")
         else:
             print("Error processing video")

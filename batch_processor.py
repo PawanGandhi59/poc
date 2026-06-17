@@ -420,10 +420,10 @@ class BatchProcessor:
                     
                     # Draw bounding box
                     color = (0, 255, 0)  # Green for default
-                    if crossing == "up":
-                        color = (0, 0, 255)  # Red for up crossing
-                    elif crossing == "down":
-                        color = (255, 0, 0)  # Blue for down crossing
+                    if crossing in ["up", "in"]:
+                        color = (0, 0, 255)  # Red for in/up crossing
+                    elif crossing in ["down", "out"]:
+                        color = (255, 0, 0)  # Blue for out/down crossing
                         
                     cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
                     
@@ -448,7 +448,7 @@ class BatchProcessor:
                 cv2.polylines(frame, [region_points], True, (255, 0, 255), 1)
                 
                 # Draw counts
-                cv2.putText(frame, f"Up: {line_counter.up_count} Down: {line_counter.down_count}", 
+                cv2.putText(frame, f"In: {line_counter.in_count} Out: {line_counter.out_count}", 
                             (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
                 
                 # Write the frame to output video
